@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Synced Lyrics Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col items-center justify-center p-4">
+
+    <div class="w-full max-w-2xl bg-slate-900/80 backdrop-blur-md border border-slate-800 rounded-2xl p-6 shadow-2xl">
+        
+        <!-- Top Bar: Header & Controls -->
+        <div class="flex flex-col sm:flex-row items-center justify-between border-b border-slate-800 pb-4 mb-6 gap-4">
+            <div class="flex items-center space-x-3">
+                <i class="fa-solid fa-compact-disc text-cyan-400 text-2xl" id="disc-icon"></i>
+                <h1 class="text-xl font-bold bg-gradient-to-r from-cyan-400 to-pink-500 bg-clip-text text-transparent">
+                    Discord Sync Live
+                </h1>
+            </div>
+
+            <!-- Controls (UI Lang & Translate Lang) -->
+            <div class="flex items-center space-x-3 text-xs">
+                <!-- UI Language Selector -->
+                <div class="flex items-center space-x-1 bg-slate-800/80 p-1 rounded-lg border border-slate-700">
+                    <button id="ui-btn-vi" onclick="setUiLanguage('vi')" class="px-2 py-1 rounded bg-cyan-500/20 text-cyan-400 font-semibold">VI</button>
+                    <button id="ui-btn-en" onclick="setUiLanguage('en')" class="px-2 py-1 rounded text-slate-400">EN</button>
+                </div>
+
+                <!-- Status Badge -->
+                <span id="status-badge" class="px-3 py-1 rounded-full bg-yellow-500/10 text-yellow-400 border border-yellow-500/20 font-medium">
+                    Connecting...
+                </span>
+            </div>
+        </div>
+
+        <!-- Translation Selector Bar -->
+        <div class="flex items-center justify-between bg-slate-950/40 p-3 rounded-xl border border-slate-800/60 mb-6">
+            <span class="text-xs text-slate-400 font-medium flex items-center gap-2" id="lbl-trans-target">
+                <i class="fa-solid fa-language text-pink-400 text-sm"></i> Ngôn ngữ dịch:
+            </span>
+            <div class="flex space-x-2 text-xs">
+                <button id="trans-btn-vi" onclick="setTransLanguage('vi')" class="px-3 py-1.5 rounded-lg border border-pink-500/30 bg-pink-500/20 text-pink-300 font-medium transition">
+                    🇻🇳 Tiếng Việt
+                </button>
+                <button id="trans-btn-en" onclick="setTransLanguage('en')" class="px-3 py-1.5 rounded-lg border border-slate-700 text-slate-400 font-medium hover:border-slate-600 transition">
+                    🇺🇸 English
+                </button>
+            </div>
+        </div>
+
+        <!-- Song Info -->
+        <div class="space-y-2 mb-8">
+            <div class="flex justify-between items-baseline">
+                <h2 id="song-title" class="text-2xl font-black text-cyan-300 truncate">No Music Playing</h2>
+                <span id="song-time" class="text-sm font-mono text-slate-400">00:00</span>
+            </div>
+            <p id="song-artist" class="text-base text-pink-400 font-medium truncate">Unknown</p>
+        </div>
+
+        <!-- Lyrics Box -->
+        <div class="bg-slate-950/60 rounded-xl border border-slate-800/80 p-6 space-y-4 text-center min-h-[160px] flex flex-col justify-center items-center">
+            <!-- Original Lyric -->
+            <p id="lyric-main" class="text-xl md:text-2xl font-semibold text-emerald-400 transition-all duration-300">
+                🎵 ─── ♪ ─── 🎶
+            </p>
+            <!-- Translated Lyric -->
+            <p id="lyric-translated" class="text-base md:text-lg text-slate-300 font-normal italic transition-all duration-300">
+                ...
+            </p>
+        </div>
+    </div>
+
+    <script>
+        let socket = null;
+        let currentUiLang = 'vi';
+        let currentTransLang = 'vi';
+
+        const i18n = {
+            vi: {
+                connecting: "Đang kết nối...",
+                live: "Trực tiếp",
+                disconnected: "Mất kết nối",
+                no_music: "Không phát nhạc",
+                unknown: "Không rõ",
+                waiting: "Đang chờ nhạc từ Windows...",
+                searching: "🔍 Đang tìm & dịch lời bài hát...",
+                trans_label: "Ngôn ngữ dịch:"
+            },
+            en: {
+                connecting: "Connecting...",
+                live: "Live",
+                disconnected: "Disconnected",
+                no_music: "No Music Playing",
+                unknown: "Unknown",
+                waiting: "Waiting for Windows media...",
+                searching: "🔍 Fetching & translating lyrics...",
+                trans_label: "Translate to:"
+            }
+        };
+
+        const songTitle = document.getElementById('song-title');
+        const songArtist = document.getElementById('song-artist');
+        const songTime = document.getElementById('song-time');
+        const lyricMain = document.getElementById('lyric-main');
+        const lyricTranslated = document.getElementById('lyric-translated');
+        const statusBadge = document.getElementById('status-badge');
+        const discIcon = document.getElementById('disc-icon');
+        const lblTransTarget = document.getElementById('lbl-trans-target');
+
+        function setUiLanguage(lang) {
+            currentUiLang = lang;
+            document.getElementById('ui-btn-vi').className = lang === 'vi' 
+                ? "px-2 py-1 rounded bg-cyan-500/20 text-cyan-400 font-semibold" 
+                : "px-2 py-1 rounded text-slate-400";
+            document.getElementById('ui-btn-en').className = lang === 'en' 
+                ? "px-2 py-1 rounded bg-cyan-500/20 text-cyan-400 font-semibold" 
+                : "px-2 py-1 rounded text-slate-400";
+
+            lblTransTarget.innerHTML = `<i class="fa-solid fa-language text-pink-400 text-sm"></i> ${i18n[lang].trans_label}`;
+        }
+
+        function setTransLanguage(lang) {
+            currentTransLang = lang;
+            document.getElementById('trans-btn-vi').className = lang === 'vi'
+                ? "px-3 py-1.5 rounded-lg border border-pink-500/30 bg-pink-500/20 text-pink-300 font-medium transition"
+                : "px-3 py-1.5 rounded-lg border border-slate-700 text-slate-400 font-medium hover:border-slate-600 transition";
+            document.getElementById('trans-btn-en').className = lang === 'en'
+                ? "px-3 py-1.5 rounded-lg border border-pink-500/30 bg-pink-500/20 text-pink-300 font-medium transition"
+                : "px-3 py-1.5 rounded-lg border border-slate-700 text-slate-400 font-medium hover:border-slate-600 transition";
+
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ target_lang: lang }));
+            }
+        }
+
+        function formatTime(seconds) {
+            const m = Math.floor(seconds / 60);
+            const s = Math.floor(seconds % 60);
+            return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+        }
+
+        function connectWebSocket() {
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
+
+            socket.onopen = () => {
+                statusBadge.textContent = i18n[currentUiLang].live;
+                statusBadge.className = "px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium";
+                socket.send(JSON.stringify({ target_lang: currentTransLang }));
+            };
+
+            socket.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+
+                // Title & Artist
+                songTitle.textContent = data.title === "NO_MUSIC" ? i18n[currentUiLang].no_music : data.title;
+                songArtist.textContent = data.artist === "UNKNOWN" ? i18n[currentUiLang].unknown : data.artist;
+                songTime.textContent = formatTime(data.position);
+
+                // Lyric processing
+                if (data.lyric === "WAITING_MUSIC") {
+                    lyricMain.textContent = i18n[currentUiLang].waiting;
+                } else if (data.lyric === "SEARCHING_LYRICS") {
+                    lyricMain.textContent = i18n[currentUiLang].searching;
+                } else {
+                    lyricMain.textContent = data.lyric;
+                }
+
+                lyricTranslated.textContent = data.translated_lyric || "";
+
+                if (data.is_playing) {
+                    discIcon.classList.add('animate-spin');
+                } else {
+                    discIcon.classList.remove('animate-spin');
+                }
+            };
+
+            socket.onclose = () => {
+                statusBadge.textContent = i18n[currentUiLang].disconnected;
+                statusBadge.className = "px-3 py-1 rounded-full bg-red-500/10 text-red-400 border border-red-500/20 font-medium";
+                setTimeout(connectWebSocket, 3000);
+            };
+        }
+
+        connectWebSocket();
+    </script>
+</body>
+</html>
